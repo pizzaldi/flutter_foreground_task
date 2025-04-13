@@ -79,8 +79,26 @@ class RestartReceiver : BroadcastReceiver() {
 			Log.w(TAG, "Turn off battery optimization to restart service in the background.")
 		}
 
-		val nIntent = Intent(context, ForegroundService::class.java)
-		ForegroundServiceStatus.setData(context, ForegroundServiceAction.RESTART)
-		ContextCompat.startForegroundService(context, nIntent)
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+			try {
+				val nIntent = Intent(context, ForegroundService::class.java)
+				ForegroundServiceStatus.setData(context, ForegroundServiceAction.RESTART)
+				ContextCompat.startForegroundService(context, nIntent)
+			}
+//			catch (e: ForegroundServiceStartNotAllowedException) {
+//				Log.e(TAG, "Foreground service start not allowed exception: ${e.message}")
+//			}
+			catch (e: Exception) {
+				Log.e(TAG, e.message, e)
+			}
+		} else {
+			try {
+				val nIntent = Intent(context, ForegroundService::class.java)
+				ForegroundServiceStatus.setData(context, ForegroundServiceAction.RESTART)
+				ContextCompat.startForegroundService(context, nIntent)
+			} catch (e: Exception) {
+				Log.e(TAG, e.message, e)
+			}
+		}
 	}
 }

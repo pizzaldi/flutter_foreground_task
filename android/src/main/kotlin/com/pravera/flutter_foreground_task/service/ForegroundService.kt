@@ -61,11 +61,8 @@ class ForegroundService : Service() {
             try {
                 // Check if the given intent is a LaunchIntent.
                 val isLaunchIntent = (intent.action == Intent.ACTION_MAIN) &&
-                        intent.categories.contains(Intent.CATEGORY_LAUNCHER)
-                if (!isLaunchIntent) {
-                    // Log.d(TAG, "not LaunchIntent")
-                    return
-                }
+                        (intent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true)
+                if (!isLaunchIntent) return
 
                 val data = intent.getStringExtra(INTENT_DATA_NAME)
                 if (data == ACTION_NOTIFICATION_PRESSED) {
@@ -131,43 +128,47 @@ class ForegroundService : Service() {
         val isSetStopWithTaskFlag = ForegroundServiceUtils.isSetStopWithTaskFlag(this)
 
         if (action == ForegroundServiceAction.API_STOP) {
-            RestartReceiver.cancelRestartAlarm(this)
             stopForegroundService()
             return START_NOT_STICKY
         }
 
-        if (intent == null) {
-            ForegroundServiceStatus.setData(this, ForegroundServiceAction.RESTART)
-            foregroundServiceStatus = ForegroundServiceStatus.getData(this)
-            action = foregroundServiceStatus.action
-        }
-
-        when (action) {
-            ForegroundServiceAction.API_START,
-            ForegroundServiceAction.API_RESTART -> {
-                startForegroundService()
-                createForegroundTask()
+        try {
+            if (intent == null) {
+                ForegroundServiceStatus.setData(this, ForegroundServiceAction.RESTART)
+                foregroundServiceStatus = ForegroundServiceStatus.getData(this)
+                action = foregroundServiceStatus.action
             }
-            ForegroundServiceAction.API_UPDATE -> {
-                updateNotification()
-                val prevCallbackHandle = prevForegroundTaskData?.callbackHandle
-                val currCallbackHandle = foregroundTaskData.callbackHandle
-                if (prevCallbackHandle != currCallbackHandle) {
+
+            when (action) {
+                ForegroundServiceAction.API_START,
+                ForegroundServiceAction.API_RESTART -> {
+                    startForegroundService()
                     createForegroundTask()
-                } else {
-                    val prevEventAction = prevForegroundTaskOptions?.eventAction
-                    val currEventAction = foregroundTaskOptions.eventAction
-                    if (prevEventAction != currEventAction) {
-                        updateForegroundTask()
+                }
+                ForegroundServiceAction.API_UPDATE -> {
+                    updateNotification()
+                    val prevCallbackHandle = prevForegroundTaskData?.callbackHandle
+                    val currCallbackHandle = foregroundTaskData.callbackHandle
+                    if (prevCallbackHandle != currCallbackHandle) {
+                        createForegroundTask()
+                    } else {
+                        val prevEventAction = prevForegroundTaskOptions?.eventAction
+                        val currEventAction = foregroundTaskOptions.eventAction
+                        if (prevEventAction != currEventAction) {
+                            updateForegroundTask()
+                        }
                     }
                 }
+                ForegroundServiceAction.REBOOT,
+                ForegroundServiceAction.RESTART -> {
+                    startForegroundService()
+                    createForegroundTask()
+                    Log.d(TAG, "The service has been restarted by Android OS.")
+                }
             }
-            ForegroundServiceAction.REBOOT,
-            ForegroundServiceAction.RESTART -> {
-                startForegroundService()
-                createForegroundTask()
-                Log.d(TAG, "The service has been restarted by Android OS.")
-            }
+        } catch (e: Exception) {
+            Log.e(TAG, e.message, e)
+            stopForegroundService()
         }
 
         return if (isSetStopWithTaskFlag) {
@@ -187,10 +188,12 @@ class ForegroundService : Service() {
         stopForegroundService()
         unregisterBroadcastReceiver()
 
-        val isCorrectlyStopped = foregroundServiceStatus.isCorrectlyStopped()
-        val isSetStopWithTaskFlag = ForegroundServiceUtils.isSetStopWithTaskFlag(this)
-        if (!isCorrectlyStopped && !isSetStopWithTaskFlag) {
-            Log.e(TAG, "The service was terminated due to an unexpected problem. The service will restart after 5 seconds.")
+        var isCorrectlyStopped = false
+        if (::foregroundServiceStatus.isInitialized) {
+            isCorrectlyStopped = foregroundServiceStatus.isCorrectlyStopped()
+        }
+        if (!isCorrectlyStopped && !ForegroundServiceUtils.isSetStopWithTaskFlag(this)) {
+            Log.e(TAG, "The service will be restarted after 5 seconds because it wasn't properly stopped.")
             RestartReceiver.setRestartAlarm(this, 5000)
         }
     }
@@ -247,6 +250,8 @@ class ForegroundService : Service() {
 
     @SuppressLint("WrongConstant", "SuspiciousIndentation")
     private fun startForegroundService() {
+        RestartReceiver.cancelRestartAlarm(this)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             createNotificationChannel()
         }
@@ -270,6 +275,8 @@ class ForegroundService : Service() {
     }
 
     private fun stopForegroundService() {
+        RestartReceiver.cancelRestartAlarm(this)
+
         releaseLockMode()
         stopForeground(true)
         stopSelf()
